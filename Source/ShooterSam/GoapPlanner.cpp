@@ -2,7 +2,6 @@
 
 
 #include "GoapPlanner.h"
-#include "Algo/Reverse.h"
 
 GoapPlanner::GoapPlanner()
 {
@@ -76,10 +75,12 @@ bool GoapPlanner::Plan(uint16 StartState, uint16 GoalMask, uint16 GoalValues, TA
 			if (Best && *Best <= NewG) continue;
 			BestG.Add(NewState, NewG);
 
+			uint16 Wrong = (NewState & GoalMask) ^ GoalValues;
+
 			FGoapNode N;
 			N.State = NewState;
 			N.G = NewG;
-			N.F = NewG + ((bUseHeuristic && !Satisfies(NewState, GoalMask, GoalValues)) ? 2.f : 0.f);
+			N.F = NewG + ((bUseHeuristic && !Satisfies(NewState, GoalMask, GoalValues)) ? FMath::CountBits(Wrong) * 2.f : 0.f);
 			N.ParentIndex = Current;
 			N.ActionIndex = a;
 			Open.Add(Nodes.Add(N));
