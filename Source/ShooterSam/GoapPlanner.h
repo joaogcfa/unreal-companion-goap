@@ -70,6 +70,22 @@ inline const FGoapAction GoapActions[] =
 
 };
 
+namespace GoapActionId
+{
+    enum : int32
+    {
+        ShootGrunt,            
+        Flank,                 
+        ShootArmoured,         
+        MoveToRequestedPlace,  
+        RegroupToPlayer,       
+        TakeCover,             
+        Count
+    };
+}
+
+static_assert(GoapActionId::Count == UE_ARRAY_COUNT(GoapActions), "GoapActionId and GoapActions are out of sync");
+
 
 /**
  * 

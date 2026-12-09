@@ -39,6 +39,23 @@ namespace
 		}
 		return nullptr;
 	}
+
+	FString KeysToText(uint16 Bits)
+	{
+		FString Text;
+		for (int32 i = 0; i < UE_ARRAY_COUNT(GoapKeyNames); ++i)
+		{
+			if (Bits & (1 << i))
+			{
+				Text += FString(GoapKeyNames[i]) + TEXT("  ");
+			}
+		}
+		if (Text.IsEmpty())
+		{
+			Text = TEXT("(none)");
+		}
+		return Text;
+	}
 }
 
 void ACompanionGOAPController::BeginPlay()
@@ -124,6 +141,85 @@ uint16 ACompanionGOAPController::BuildWorldState() const
 	return State;
 }
 
+void ACompanionGOAPController::PickGoal(uint16 State)
+{
+	GoalMask = 0;
+	GoalValues = 0;
+
+	if (State & GoapKey::GruntVisible)
+	{
+		GoalMask |= GoapKey::GruntDead;
+		GoalValues |= GoapKey::GruntDead;
+	}
+	if (State & GoapKey::ArmouredVisible)
+	{
+		GoalMask |= GoapKey::ArmouredDead;
+		GoalValues |= GoapKey::ArmouredDead;
+	}
+
+	// No enemy visible: stay with the player
+	if (GoalMask == 0)
+	{
+		GoalMask = GoapKey::WithPlayer;
+		GoalValues = GoapKey::WithPlayer;
+	}
+}
+
+void ACompanionGOAPController::StopCurrentAction()
+{
+	StopMovement();
+	ClearFocus(EAIFocusPriority::Gameplay);
+	CurrentAction = -1;
+}
+
+void ACompanionGOAPController::StartAction(int32 ActionId)
+{
+	CurrentAction = ActionId;
+	FireTimer = 0.0f;
+
+	switch (ActionId)
+	{
+	case GoapActionId::ShootGrunt:
+		if (Grunt)
+		{
+			SetFocus(Grunt);
+		}
+		break;
+
+	case GoapActionId::RegroupToPlayer:
+		if (PlayerCharacter && Config)
+		{
+			MoveToActor(PlayerCharacter, Config->WithPlayerRadius * 0.5f);
+		}
+		break;
+
+	default:
+		UE_LOG(LogTemp, Warning, TEXT("GOAP controller: action %s not implemented yet"), GoapActions[ActionId].Name);
+		break;
+	}
+}
+
+void ACompanionGOAPController::RunCurrentAction(float DeltaTime)
+{
+	if (CurrentAction == GoapActionId::ShootGrunt)
+	{
+		FireTimer += DeltaTime;
+
+		if (Config && FireTimer >= Config->FireInterval)
+		{
+			FireTimer = 0.0f;
+
+			AShooterSamCharacter* Me = Cast<AShooterSamCharacter>(GetPawn());
+			if (Me)
+			{
+				Me->Shoot();
+			}
+		}
+	}
+
+	// RegroupToPlayer: nothing to do per tick, MoveToActor was called once in StartAction
+}
+
 void ACompanionGOAPController::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -137,18 +233,66 @@ void ACompanionGOAPController::Tick(float DeltaTime)
 
 	const uint16 State = BuildWorldState();
 
-	FString SetKeys;
-	for (int32 i = 0; i < UE_ARRAY_COUNT(GoapKeyNames); ++i)
+	GEngine->AddOnScreenDebugMessage(DebugKeyState, 0.0f, FColor::Yellow,
+		FString::Printf(TEXT("State: %s"), *KeysToText(State)));
+
+	// Replan once per second
+	ReplanTimer += DeltaTime;
+	if (ReplanTimer >= 1.0f)
 	{
-		if (State & (1 << i))
+		ReplanTimer = 0.0f;
+
+		PickGoal(State);
+
+		FString PlanText;
+		TArray<int32> PlanOut;
+
+		if (GoapPlanner::Satisfies(State, GoalMask, GoalValues))
 		{
-			SetKeys += FString(GoapKeyNames[i]) + TEXT("  ");
+			PlanText = TEXT("Plan: goal met");
 		}
-	}
-	if (SetKeys.IsEmpty())
-	{
-		SetKeys = TEXT("(none)");
+		else
+		{
+			float Cost = 0.f;
+
+			if (Planner.Plan(State, GoalMask, GoalValues, PlanOut, Cost))
+			{
+				PlanText = TEXT("Plan: ");
+				for (int32 i = 0; i < PlanOut.Num(); ++i)
+				{
+					if (i > 0)
+					{
+						PlanText += TEXT(" \u2192 ");
+					}
+					PlanText += GoapActions[PlanOut[i]].Name;
+				}
+				PlanText += FString::Printf(TEXT("   cost=%.1f  nodes=%d"), Cost, Planner.NodesExpanded);
+			}
+			else
+			{
+				PlanText = TEXT("Plan: no plan");
+				PlanOut.Empty();
+			}
+		}
+
+		// Switch action: empty/failed plan stops, same first action does nothing, different one restarts
+		if (PlanOut.Num() == 0)
+		{
+			if (CurrentAction != -1)
+			{
+				StopCurrentAction();
+			}
+		}
+		else if (PlanOut[0] != CurrentAction)
+		{
+			StopCurrentAction();
+			StartAction(PlanOut[0]);
+		}
+
+		GEngine->AddOnScreenDebugMessage(1003, 1.5f, FColor::Cyan,
+			FString::Printf(TEXT("Goal: %s"), *KeysToText(GoalMask)));
+		GEngine->AddOnScreenDebugMessage(1004, 1.5f, FColor::Orange, PlanText);
 	}
 
-	GEngine->AddOnScreenDebugMessage(DebugKeyState, 0.0f, FColor::Yellow, FString::Printf(TEXT("State: %s"), *SetKeys));
+	RunCurrentAction(DeltaTime);
 }
