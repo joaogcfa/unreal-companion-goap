@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "ShooterAIControllerBase.h"
+#include "CompanionConfig.h"
 #include "CompanionGOAPController.generated.h"
 
 /**
@@ -21,6 +22,21 @@ public:
 
 	virtual void StartBehaviorTree(AShooterSamCharacter* Player) override;
 
+	uint16 BuildWorldState() const;
+
+	UPROPERTY(EditDefaultsOnly, Category = "AI") 
+	UCompanionConfig* Config;
+
+
 protected:
 	virtual UBehaviorTree* GetAIBehaviorTree() const override { return nullptr; }
+
+	virtual void BeginPlay() override;
+
+
+	UPROPERTY()
+	AShooterSamCharacter* Grunt = nullptr;
+
+	UPROPERTY()
+	AShooterSamCharacter* Armoured = nullptr;
 };

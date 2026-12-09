@@ -23,5 +23,18 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "AI")
 	float FireInterval = 1.0f;
+	
+	
+	UPROPERTY(EditAnywhere, Category = "AI")
+	float WithPlayerRadius = 400.0f;
+	
+	UPROPERTY(EditAnywhere, Category = "AI")
+	float RequestedPosRadius = 150.0f;
+	
+	UPROPERTY(EditAnywhere, Category = "AI")
+	float CoverSearchRadius = 1000.0f;
+	
+	UPROPERTY(EditAnywhere, Category = "AI")
+	float InCoverRadius = 100.0f;
 
 };
