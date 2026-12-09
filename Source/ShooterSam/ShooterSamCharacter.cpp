@@ -283,7 +283,27 @@ void AShooterSamCharacter::OnDamageTaken(AActor* DamagedActor, float Damage, con
 {
 
 	if (IsAlive) {
-		Health -= Damage;
+		float FinalDamage = Damage;
+
+		if (ActorHasTag(TEXT("Armoured")))
+		{
+			if (DamageCauser != nullptr) {
+				FVector Direction = (DamageCauser->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+				FVector FacingDirection = GetActorForwardVector().GetSafeNormal2D();
+
+				const float CosThreshold = FMath::Cos(FMath::DegreesToRadians(FlankAngleDeg));
+
+				if (FVector::DotProduct(Direction, FacingDirection) > CosThreshold)
+				{
+					FinalDamage *= FrontDamageMultiplier;
+				}
+
+			}
+		}
+		UE_LOG(LogShooterSam, Warning, TEXT("'%f' Final Damage"), FinalDamage);
+
+
+		Health -= FinalDamage;
 		UpdateHUD();
 		if (Health <= 0.0f )
 		{
