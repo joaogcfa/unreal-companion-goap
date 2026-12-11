@@ -53,4 +53,6 @@ protected:
 
 	int32 CurrentAction = -1;  
 	float FireTimer = 0.0f;
+
+	uint16 LastState = 0xFFFF;
 };

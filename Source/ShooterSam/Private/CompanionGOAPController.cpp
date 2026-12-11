@@ -118,10 +118,15 @@ uint16 ACompanionGOAPController::BuildWorldState() const
 		return State;
 	}
 
-	if (PlayerCharacter &&
-		FVector::Dist(MyPawn->GetActorLocation(), PlayerCharacter->GetActorLocation()) < Config->WithPlayerRadius)
+	if (PlayerCharacter)
 	{
-		State |= GoapKey::WithPlayer;
+		const float Dist = FVector::Dist(MyPawn->GetActorLocation(), PlayerCharacter->GetActorLocation());
+		const bool bWasWithPlayer = (LastState != 0xFFFF) && (LastState & GoapKey::WithPlayer);
+		const float Radius = bWasWithPlayer ? Config->WithPlayerRadius * 1.3f : Config->WithPlayerRadius;
+		if (Dist < Radius)
+		{
+			State |= GoapKey::WithPlayer;
+		}
 	}
 
 	if (Grunt && Grunt->IsAlive &&
@@ -136,6 +141,18 @@ uint16 ACompanionGOAPController::BuildWorldState() const
 		LineOfSightTo(Armoured))
 	{
 		State |= GoapKey::ArmouredVisible;
+	}
+
+	if (Armoured && Armoured->IsAlive)
+	{
+		const FVector A = Armoured->GetActorLocation();
+		const FVector Fwd = Armoured->GetActorForwardVector().GetSafeNormal2D();
+		const FVector ToMe = (MyPawn->GetActorLocation() - A).GetSafeNormal2D();
+		const float AngleDeg = FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(Fwd, ToMe)));
+		if (AngleDeg >= 100.f)
+		{
+			State |= GoapKey::HasFlankAngle;
+		}
 	}
 
 	return State;
@@ -193,6 +210,28 @@ void ACompanionGOAPController::StartAction(int32 ActionId)
 		}
 		break;
 
+	case GoapActionId::Flank:
+	{
+		APawn* MyPawn = GetPawn();
+		if (!MyPawn || !Armoured) break;
+
+		const FVector A = Armoured->GetActorLocation();
+		const FVector Fwd = Armoured->GetActorForwardVector().GetSafeNormal2D();
+		const FVector Right = Armoured->GetActorRightVector().GetSafeNormal2D();
+		const FVector ToMe = (MyPawn->GetActorLocation() - A).GetSafeNormal2D();
+		const float Side = FVector::DotProduct(ToMe, Right) >= 0.f ? 1.f : -1.f;
+		MoveToLocation(A - Fwd * 400.f + Right * Side * 300.f, 50.f);
+		SetFocus(Armoured);
+		break;
+	}
+
+	case GoapActionId::ShootArmoured:
+		if (Armoured)
+		{
+			SetFocus(Armoured);
+		}
+		break;
+
 	default:
 		UE_LOG(LogTemp, Warning, TEXT("GOAP controller: action %s not implemented yet"), GoapActions[ActionId].Name);
 		break;
@@ -201,7 +240,7 @@ void ACompanionGOAPController::StartAction(int32 ActionId)
 
 void ACompanionGOAPController::RunCurrentAction(float DeltaTime)
 {
-	if (CurrentAction == GoapActionId::ShootGrunt)
+	if (CurrentAction == GoapActionId::ShootGrunt || CurrentAction == GoapActionId::ShootArmoured)
 	{
 		FireTimer += DeltaTime;
 
@@ -238,9 +277,10 @@ void ACompanionGOAPController::Tick(float DeltaTime)
 
 	// Replan once per second
 	ReplanTimer += DeltaTime;
-	if (ReplanTimer >= 1.0f)
+	if (ReplanTimer >= 0.2f || State != LastState)
 	{
 		ReplanTimer = 0.0f;
+		LastState = State;
 
 		PickGoal(State);
 
