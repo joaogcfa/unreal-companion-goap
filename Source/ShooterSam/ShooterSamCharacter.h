@@ -122,6 +122,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Command")
 	float CommandTraceRange = 10000.0f;
 
+	UPROPERTY(EditAnywhere, Category = "Armour")
+	float FlankAngleDeg = 90;
+	
+	UPROPERTY(EditAnywhere, Category = "Armour")
+	float FrontDamageMultiplier = 0.2;
+
 	UPROPERTY()
 	AActor* ActiveWayPoint;
 
