@@ -300,7 +300,6 @@ void AShooterSamCharacter::OnDamageTaken(AActor* DamagedActor, float Damage, con
 
 			}
 		}
-		UE_LOG(LogShooterSam, Warning, TEXT("'%f' Final Damage"), FinalDamage);
 
 
 		Health -= FinalDamage;
