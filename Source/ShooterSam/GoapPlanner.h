@@ -85,6 +85,7 @@ namespace GoapActionId
 }
 
 static_assert(GoapActionId::Count == UE_ARRAY_COUNT(GoapActions), "GoapActionId and GoapActions are out of sync");
+static_assert(GoapActionId::Count <= 16, "BlockedActions is a uint16, max 16 actions");
 
 
 /**
@@ -102,5 +103,5 @@ public:
     static bool   Satisfies(uint16 State, uint16 Mask, uint16 Values);
     static uint16 Apply(uint16 State, const FGoapAction& Action);
     bool Plan(uint16 StartState, uint16 GoalMask, uint16 GoalValues,
-        TArray<int32>& OutPlan, float& OutCost);
+        TArray<int32>& OutPlan, float& OutCost, uint16 BlockedActions = 0);
 };

@@ -4,6 +4,7 @@
 #include "CompanionGOAPController.h"
 #include "Engine/Engine.h"
 #include "Kismet/GameplayStatics.h"
+#include "Navigation/PathFollowingComponent.h"
 #include "GoapPlanner.h"
 
 
@@ -11,6 +12,8 @@ namespace
 {
 	constexpr int32 DebugKeyRunning = 1001;
 	constexpr int32 DebugKeyState = 1002;
+	constexpr float MoveTimeout = 6.0f;
+	constexpr float FailCooldown = 3.0f;
 
 	const TCHAR* const GoapKeyNames[] =
 	{
@@ -84,11 +87,57 @@ void ACompanionGOAPController::BeginPlay()
 ACompanionGOAPController::ACompanionGOAPController()
 {
 	PrimaryActorTick.bCanEverTick = true;
+
+	for (int32 i = 0; i < GoapActionId::Count; ++i)
+	{
+		FailedAt[i] = -100.0f;
+	}
 }
 
 void ACompanionGOAPController::StartBehaviorTree(AShooterSamCharacter* Player)
 {
 	UE_LOG(LogTemp, Warning, TEXT("GOAP controller: no BT"));
+}
+
+void ACompanionGOAPController::FailCurrentAction(const TCHAR* Reason)
+{
+	if (CurrentAction == -1)
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Warning, TEXT("GOAP: %s failed (%s)"), GoapActions[CurrentAction].Name, Reason);
+
+	// Never block Regroup: it's the only action that gives WithPlayer,
+	// so blocking it leaves no plan. Just stop; the normal replan tries again.
+	if (CurrentAction == GoapActionId::RegroupToPlayer)
+	{
+		StopCurrentAction();
+		return;
+	}
+
+	// Next flank goes to the other side
+	if (CurrentAction == GoapActionId::Flank)
+	{
+		FlankSide = -LastFlankSide;
+	}
+
+	FailedAt[CurrentAction] = GetWorld()->GetTimeSeconds();
+	StopCurrentAction();
+	ReplanTimer = 1.0f;   // forces a replan on the next Tick
+}
+
+void ACompanionGOAPController::OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result)
+{
+	Super::OnMoveCompleted(RequestID, Result);
+
+	// Aborted = we stopped it ourselves (StopMovement or switching action), not a failure
+	if (Result.IsSuccess() || Result.Code == EPathFollowingResult::Aborted)
+	{
+		return;
+	}
+
+	FailCurrentAction(TEXT("move failed"));
 }
 
 uint16 ACompanionGOAPController::BuildWorldState() const
@@ -193,6 +242,7 @@ void ACompanionGOAPController::StartAction(int32 ActionId)
 {
 	CurrentAction = ActionId;
 	FireTimer = 0.0f;
+	ActionStartTime = GetWorld()->GetTimeSeconds();
 
 	switch (ActionId)
 	{
@@ -206,7 +256,10 @@ void ACompanionGOAPController::StartAction(int32 ActionId)
 	case GoapActionId::RegroupToPlayer:
 		if (PlayerCharacter && Config)
 		{
-			MoveToActor(PlayerCharacter, Config->WithPlayerRadius * 0.5f);
+			if (MoveToActor(PlayerCharacter, Config->WithPlayerRadius * 0.5f) == EPathFollowingRequestResult::Failed)
+			{
+				FailCurrentAction(TEXT("no path"));
+			}
 		}
 		break;
 
@@ -219,13 +272,21 @@ void ACompanionGOAPController::StartAction(int32 ActionId)
 		const FVector Fwd = Armoured->GetActorForwardVector().GetSafeNormal2D();
 		const FVector Right = Armoured->GetActorRightVector().GetSafeNormal2D();
 		const FVector ToMe = (MyPawn->GetActorLocation() - A).GetSafeNormal2D();
-		const float Side = FVector::DotProduct(ToMe, Right) >= 0.f ? 1.f : -1.f;
-		MoveToLocation(A - Fwd * 400.f + Right * Side * 300.f, 50.f);
+
+		const float NearSide = FVector::DotProduct(ToMe, Right) >= 0.f ? 1.f : -1.f;
+		const float Side = (FlankSide != 0.f) ? FlankSide : NearSide;
+		LastFlankSide = Side;
+
 		SetFocus(Armoured);
+		if (MoveToLocation(A - Fwd * 400.f + Right * Side * 300.f, 50.f) == EPathFollowingRequestResult::Failed)
+		{
+			FailCurrentAction(TEXT("no path"));
+		}
 		break;
 	}
 
 	case GoapActionId::ShootArmoured:
+		FlankSide = 0.f;  
 		if (Armoured)
 		{
 			SetFocus(Armoured);
@@ -240,6 +301,17 @@ void ACompanionGOAPController::StartAction(int32 ActionId)
 
 void ACompanionGOAPController::RunCurrentAction(float DeltaTime)
 {
+	// Move actions that run too long count as failed
+	const bool bIsMove = CurrentAction == GoapActionId::Flank
+		|| CurrentAction == GoapActionId::MoveToRequestedPlace
+		|| CurrentAction == GoapActionId::TakeCover;
+
+	if (bIsMove && GetWorld()->GetTimeSeconds() - ActionStartTime > MoveTimeout)
+	{
+		FailCurrentAction(TEXT("timeout"));
+		return;
+	}
+
 	if (CurrentAction == GoapActionId::ShootGrunt || CurrentAction == GoapActionId::ShootArmoured)
 	{
 		FireTimer += DeltaTime;
@@ -255,8 +327,6 @@ void ACompanionGOAPController::RunCurrentAction(float DeltaTime)
 			}
 		}
 	}
-
-	// RegroupToPlayer: nothing to do per tick, MoveToActor was called once in StartAction
 }
 
 void ACompanionGOAPController::Tick(float DeltaTime)
@@ -284,35 +354,63 @@ void ACompanionGOAPController::Tick(float DeltaTime)
 
 		PickGoal(State);
 
-		FString PlanText;
-		TArray<int32> PlanOut;
+		// Actions that failed in the last FailCooldown seconds are blocked
+		const float Now = GetWorld()->GetTimeSeconds();
+		uint16 Blocked = 0;
+		for (int32 i = 0; i < GoapActionId::Count; ++i)
+		{
+			if (Now - FailedAt[i] < FailCooldown)
+			{
+				Blocked |= (uint16)(1 << i);
+			}
+		}
 
-		if (GoapPlanner::Satisfies(State, GoalMask, GoalValues))
+		TArray<int32> PlanOut;
+		float Cost = 0.f;
+		bool bGoalMet = GoapPlanner::Satisfies(State, GoalMask, GoalValues);
+		bool bFound = false;
+
+		if (!bGoalMet)
+		{
+			bFound = Planner.Plan(State, GoalMask, GoalValues, PlanOut, Cost, Blocked);
+		}
+
+		// No plan: fall back to staying with the player
+		if (!bGoalMet && !bFound && GoalMask != GoapKey::WithPlayer)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("GOAP: no plan, falling back to WithPlayer"));
+
+			GoalMask = GoapKey::WithPlayer;
+			GoalValues = GoapKey::WithPlayer;
+			bGoalMet = GoapPlanner::Satisfies(State, GoalMask, GoalValues);
+
+			if (!bGoalMet)
+			{
+				bFound = Planner.Plan(State, GoalMask, GoalValues, PlanOut, Cost, Blocked);
+			}
+		}
+
+		FString PlanText;
+		if (bGoalMet)
 		{
 			PlanText = TEXT("Plan: goal met");
 		}
+		else if (!bFound)
+		{
+			PlanText = TEXT("Plan: no plan");
+		}
 		else
 		{
-			float Cost = 0.f;
-
-			if (Planner.Plan(State, GoalMask, GoalValues, PlanOut, Cost))
+			PlanText = TEXT("Plan: ");
+			for (int32 i = 0; i < PlanOut.Num(); ++i)
 			{
-				PlanText = TEXT("Plan: ");
-				for (int32 i = 0; i < PlanOut.Num(); ++i)
+				if (i > 0)
 				{
-					if (i > 0)
-					{
-						PlanText += TEXT(" \u2192 ");
-					}
-					PlanText += GoapActions[PlanOut[i]].Name;
+					PlanText += TEXT(" \u2192 ");
 				}
-				PlanText += FString::Printf(TEXT("   cost=%.1f  nodes=%d"), Cost, Planner.NodesExpanded);
+				PlanText += GoapActions[PlanOut[i]].Name;
 			}
-			else
-			{
-				PlanText = TEXT("Plan: no plan");
-				PlanOut.Empty();
-			}
+			PlanText += FString::Printf(TEXT("   cost=%.1f  nodes=%d"), Cost, Planner.NodesExpanded);
 		}
 
 		// Switch action: empty/failed plan stops, same first action does nothing, different one restarts

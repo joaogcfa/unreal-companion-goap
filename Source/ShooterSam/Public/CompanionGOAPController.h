@@ -33,6 +33,8 @@ public:
 	void StartAction(int32 ActionId);
 	void StopCurrentAction();
 	void RunCurrentAction(float DeltaTime);
+	void FailCurrentAction(const TCHAR* Reason);
+	virtual void OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result) override;
 
 protected:
 	virtual UBehaviorTree* GetAIBehaviorTree() const override { return nullptr; }
@@ -55,4 +57,10 @@ protected:
 	float FireTimer = 0.0f;
 
 	uint16 LastState = 0xFFFF;
+
+	float ActionStartTime = 0.0f;
+	float FailedAt[GoapActionId::Count];  
+
+	float FlankSide = 0.0f;       // 0 = pick the nearer side, +1 / -1 = forced side
+	float LastFlankSide = 1.0f;
 };

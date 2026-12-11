@@ -22,7 +22,7 @@ uint16 GoapPlanner::Apply(uint16 State, const FGoapAction& Action)
 	return (State & ~Action.EffMask) | Action.EffValues;
 }
 
-bool GoapPlanner::Plan(uint16 StartState, uint16 GoalMask, uint16 GoalValues, TArray<int32>& OutPlan, float& OutCost) {
+bool GoapPlanner::Plan(uint16 StartState, uint16 GoalMask, uint16 GoalValues, TArray<int32>& OutPlan, float& OutCost, uint16 BlockedActions) {
 	NodesExpanded = 0;
 	OutPlan.Empty();
 	OutCost = 0.f;
@@ -65,6 +65,7 @@ bool GoapPlanner::Plan(uint16 StartState, uint16 GoalMask, uint16 GoalValues, TA
 		const float  CurG = Nodes[Current].G;
 
 		for (int32 a = 0; a < UE_ARRAY_COUNT(GoapActions); ++a) {
+			if (BlockedActions & (1 << a)) continue;
 			const FGoapAction& Act = GoapActions[a];
 			if (!Satisfies(CurState, Act.PreMask, Act.PreValues)) continue;
 
