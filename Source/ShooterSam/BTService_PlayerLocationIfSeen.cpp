@@ -18,13 +18,11 @@ void UBTService_PlayerLocationIfSeen::TickNode(UBehaviorTreeComponent& OwnerComp
 	AShooterAI* OwnerController = Cast<AShooterAI>(OwnerComp.GetAIOwner());
 	AShooterSamCharacter* Player = OwnerController->PlayerCharacter;
 	UBlackboardComponent* BlackBoard = OwnerController->GetBlackboardComponent();
-	UE_LOG(LogTemp, Warning, TEXT("Owner: %s | Player: %s"),
-		*GetNameSafe(OwnerController), *GetNameSafe(Player));
+	
 	if (OwnerController && Player && BlackBoard)
 	{
 		if (OwnerController->LineOfSightTo(Player))
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Player Seen!"));
 			BlackBoard->SetValueAsVector(GetSelectedBlackboardKey(), Player->GetActorLocation());
 			OwnerController->SetFocus(Player);
 		}
