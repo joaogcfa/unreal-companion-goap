@@ -43,7 +43,8 @@ void UBTService_PlayerLocationIfSeen::TickNode(UBehaviorTreeComponent& OwnerComp
 	// Whoever shot me in the last 3 s wins over the nearest, if I can still see them
 	AShooterSamCharacter* Me = Cast<AShooterSamCharacter>(MyPawn);
 	if (Me && Me->LastAttacker && Me->LastAttacker->IsAlive
-		&& GetWorld()->GetTimeSeconds() - Me->LastHitTime < 3.0f
+		&& (Me->LastAttacker == OwnerController->PlayerCharacter || Me->LastAttacker == OwnerController->Companion)
+		&& OwnerController->GetWorld()->GetTimeSeconds() - Me->LastHitTime < 3.0f
 		&& OwnerController->LineOfSightTo(Me->LastAttacker))
 	{
 		Target = Me->LastAttacker;

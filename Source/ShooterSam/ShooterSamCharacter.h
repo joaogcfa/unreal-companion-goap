@@ -151,14 +151,17 @@ public:
 	UPROPERTY(BlueprintReadOnly)
 	bool IsAlive = true;
 
-	float DamageFromAlly = 0.0f;   
-	float DeathTime = -1.0f;     
+	// Stats for the evaluation CSV (filled in OnDamageTaken)
+	int32 HitsTaken = 0;
+	int32 FrontHits = 0;            // hits the armour reduced
+	float DamageTakenTotal = 0.0f;  // after the armour multiplier
+	float DamageFromAlly = 0.0f;    // part of it that came from the companion
+	float DeathTime = -1.0f;        // world time, -1 = still alive
 
+	// Who shot me last. Enemies turn to them (draw fire)
 	UPROPERTY()
 	AShooterSamCharacter* LastAttacker = nullptr;
 	float LastHitTime = -100.0f;
-
-
 
 	UFUNCTION()
 	void OnDamageTaken(AActor* DamagedActor, float Damage, const class UDamageType* DamageType, class AController* InstigatedBy, AActor* DamageCauser);
