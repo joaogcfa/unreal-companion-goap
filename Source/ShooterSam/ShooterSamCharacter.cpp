@@ -229,7 +229,7 @@ void AShooterSamCharacter::Command()
 
 	// 4. Avisa o companion
 	AShooterSamCharacter* HitEnemy = nullptr;
-	float BestDist = 200.0f;
+	float BestDist = 100.0f;
 	TArray<AActor*> Enemies;
 	UGameplayStatics::GetAllActorsWithTag(GetWorld(), TEXT("Enemy"), Enemies);
 	for (AActor* Actor : Enemies)
@@ -237,7 +237,7 @@ void AShooterSamCharacter::Command()
 		AShooterSamCharacter* Enemy = Cast<AShooterSamCharacter>(Actor);
 		if (!Enemy || !Enemy->IsAlive) continue;
 
-		const float Dist = FVector::Dist(Enemy->GetActorLocation(), Hit.ImpactPoint);
+		const float Dist = FMath::PointDistToSegment(Enemy->GetActorLocation(), ViewLocation, Hit.ImpactPoint);
 		if (Dist < BestDist)
 		{
 			BestDist = Dist;
@@ -249,7 +249,13 @@ void AShooterSamCharacter::Command()
 	{
 		if (HitEnemy)
 		{
-			Companion->CommandAttack(HitEnemy, ProjectedLocation.Location);
+			FVector AttackPoint = ProjectedLocation.Location;
+			FNavLocation EnemyNav;
+			if (NavSystem->ProjectPointToNavigation(HitEnemy->GetActorLocation(), EnemyNav, ProjectionExtent))
+			{
+				AttackPoint = EnemyNav.Location;
+			}
+			Companion->CommandAttack(HitEnemy, AttackPoint);
 		}
 		else
 		{

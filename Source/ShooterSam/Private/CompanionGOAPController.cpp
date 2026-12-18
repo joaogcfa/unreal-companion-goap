@@ -181,7 +181,8 @@ void ACompanionGOAPController::OnMoveCompleted(FAIRequestID RequestID, const FPa
 	// Aborted = we stopped it ourselves (StopMovement or switching action), not a failure
 	if (Result.IsSuccess() || Result.Code == EPathFollowingResult::Aborted)
 	{
-		if (Result.IsSuccess() && CurrentAction == GoapActionId::RegroupToPlayer)
+		if (Result.IsSuccess() && (CurrentAction == GoapActionId::RegroupToPlayer
+			|| CurrentAction == GoapActionId::MoveToRequestedPlace))
 		{
 			CurrentAction = -1;
 		}
@@ -298,12 +299,6 @@ void ACompanionGOAPController::PickGoal(uint16 State)
 		{
 			GoalMask = GoapKey::AtRequestedPosition;
 			GoalValues = GoapKey::AtRequestedPosition;
-
-			if ((State & GoapKey::AtRequestedPosition) && (State & GoapKey::GruntVisible))
-			{
-				GoalMask |= GoapKey::GruntDead;
-				GoalValues |= GoapKey::GruntDead;
-			}
 		}
 		return;
 	}
@@ -388,8 +383,7 @@ void ACompanionGOAPController::StartAction(int32 ActionId)
 			FailCurrentAction(TEXT("no order"));
 			break;
 		}
-		// Half the radius so it ends up well inside it, not on the edge flickering in and out
-		if (MoveToLocation(OrderLocation, Config->RequestedPosRadius * 0.5f) == EPathFollowingRequestResult::Failed)
+		if (MoveToLocation(OrderLocation, 20.f) == EPathFollowingRequestResult::Failed)
 		{
 			FailCurrentAction(TEXT("no path"));
 		}
@@ -536,11 +530,11 @@ void ACompanionGOAPController::Tick(float DeltaTime)
 		// Switch action: empty/failed plan stops, same first action does nothing, different one restarts
 		if (PlanOut.Num() == 0)
 		{
-			const bool bStillRegrouping = bGoalMet
-				&& CurrentAction == GoapActionId::RegroupToPlayer
+			const bool bStillWalking = bGoalMet
+				&& (CurrentAction == GoapActionId::RegroupToPlayer || CurrentAction == GoapActionId::MoveToRequestedPlace)
 				&& GetMoveStatus() == EPathFollowingStatus::Moving;
 
-			if (CurrentAction != -1 && !bStillRegrouping)
+			if (CurrentAction != -1 && !bStillWalking)
 			{
 				StopCurrentAction();
 			}
@@ -557,4 +551,38 @@ void ACompanionGOAPController::Tick(float DeltaTime)
 	}
 
 	RunCurrentAction(DeltaTime);
+
+	const bool bOnOrder = bHasOrder
+		&& (CurrentAction == GoapActionId::MoveToRequestedPlace || CurrentAction == -1);
+
+	if (bOnOrder)
+	{
+		AShooterSamCharacter* FireTarget = nullptr;
+		if (State & GoapKey::GruntVisible)
+		{
+			FireTarget = Grunt;
+		}
+		else if (State & GoapKey::ArmouredVisible)
+		{
+			FireTarget = Armoured;
+		}
+
+		if (FireTarget)
+		{
+			SetFocus(FireTarget);
+			FireTimer += DeltaTime;
+			if (Config && FireTimer >= Config->FireInterval)
+			{
+				FireTimer = 0.0f;
+				if (AShooterSamCharacter* Me = Cast<AShooterSamCharacter>(GetPawn()))
+				{
+					Me->Shoot();
+				}
+			}
+		}
+		else
+		{
+			ClearFocus(EAIFocusPriority::Gameplay);
+		}
+	}
 }
