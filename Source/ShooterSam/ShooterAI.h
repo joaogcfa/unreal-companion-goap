@@ -25,6 +25,10 @@ public:
 
 	virtual void StartBehaviorTree(AShooterSamCharacter* Player) override;
 
+	// The player's companion (actor tagged "Ally"), found once at start
+	UPROPERTY()
+	AShooterSamCharacter* Companion = nullptr;
+
 protected:
 	virtual UBehaviorTree* GetAIBehaviorTree() const override { return EnemyAIBehaviorTree; }
 };

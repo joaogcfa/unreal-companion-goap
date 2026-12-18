@@ -16,20 +16,38 @@ void UBTService_PlayerLocationIfSeen::TickNode(UBehaviorTreeComponent& OwnerComp
 	Super::TickNode(OwnerComp, NodeMemory, DeltaSeconds);
 
 	AShooterAI* OwnerController = Cast<AShooterAI>(OwnerComp.GetAIOwner());
-	AShooterSamCharacter* Player = OwnerController->PlayerCharacter;
+	if (!OwnerController) return;
+
 	UBlackboardComponent* BlackBoard = OwnerController->GetBlackboardComponent();
-	
-	if (OwnerController && Player && BlackBoard)
+	APawn* MyPawn = OwnerController->GetPawn();
+	if (!BlackBoard || !MyPawn) return;
+
+	// Target = nearest of player / companion that is alive and in sight
+	AShooterSamCharacter* Target = nullptr;
+	float BestDist = TNumericLimits<float>::Max();
+
+	AShooterSamCharacter* Candidates[] = { OwnerController->PlayerCharacter, OwnerController->Companion };
+	for (AShooterSamCharacter* Candidate : Candidates)
 	{
-		if (OwnerController->LineOfSightTo(Player))
+		if (!Candidate || !Candidate->IsAlive) continue;
+		if (!OwnerController->LineOfSightTo(Candidate)) continue;
+
+		const float Dist = FVector::Dist(MyPawn->GetActorLocation(), Candidate->GetActorLocation());
+		if (Dist < BestDist)
 		{
-			BlackBoard->SetValueAsVector(GetSelectedBlackboardKey(), Player->GetActorLocation());
-			OwnerController->SetFocus(Player);
+			BestDist = Dist;
+			Target = Candidate;
 		}
-		else
-		{
-			BlackBoard->ClearValue(GetSelectedBlackboardKey());
-			OwnerController->ClearFocus(EAIFocusPriority::Gameplay);
-		}
+	}
+
+	if (Target)
+	{
+		BlackBoard->SetValueAsVector(GetSelectedBlackboardKey(), Target->GetActorLocation());
+		OwnerController->SetFocus(Target);
+	}
+	else
+	{
+		BlackBoard->ClearValue(GetSelectedBlackboardKey());
+		OwnerController->ClearFocus(EAIFocusPriority::Gameplay);
 	}
 }
