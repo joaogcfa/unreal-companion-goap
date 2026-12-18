@@ -40,6 +40,12 @@ public:
 	virtual void CommandAttack(AShooterSamCharacter* Target, const FVector& Location) override;
 	virtual void ClearCommand() override;
 
+	// Timing for the evaluation CSV, summed in microseconds
+	double SenseTimeUs = 0.0;
+	int32 SenseCount = 0;
+	double PlanTimeUs = 0.0;
+	int32 PlanCount = 0;
+
 protected:
 	virtual UBehaviorTree* GetAIBehaviorTree() const override { return nullptr; }
 

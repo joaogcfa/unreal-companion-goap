@@ -521,9 +521,12 @@ void ACompanionGOAPController::Tick(float DeltaTime)
 
 	GEngine->AddOnScreenDebugMessage(DebugKeyRunning, 0.0f, FColor::Green, TEXT("GOAP controller running"));
 
+	const double SenseStart = FPlatformTime::Seconds();
 	RefreshTargets();
 
 	const uint16 State = BuildWorldState();
+	SenseTimeUs += (FPlatformTime::Seconds() - SenseStart) * 1000000.0;
+	SenseCount++;
 
 	GEngine->AddOnScreenDebugMessage(DebugKeyState, 0.0f, FColor::Yellow,
 		FString::Printf(TEXT("State: %s"), *KeysToText(State)));
@@ -561,7 +564,10 @@ void ACompanionGOAPController::Tick(float DeltaTime)
 
 		if (!bGoalMet)
 		{
+			const double PlanStart = FPlatformTime::Seconds();
 			bFound = Planner.Plan(State, GoalMask, GoalValues, PlanOut, Cost, Blocked);
+			PlanTimeUs += (FPlatformTime::Seconds() - PlanStart) * 1000000.0;
+			PlanCount++;
 		}
 
 		// No plan: fall back to staying with the player
@@ -575,7 +581,10 @@ void ACompanionGOAPController::Tick(float DeltaTime)
 
 			if (!bGoalMet)
 			{
+				const double PlanStart = FPlatformTime::Seconds();
 				bFound = Planner.Plan(State, GoalMask, GoalValues, PlanOut, Cost, Blocked);
+				PlanTimeUs += (FPlatformTime::Seconds() - PlanStart) * 1000000.0;
+				PlanCount++;
 			}
 		}
 

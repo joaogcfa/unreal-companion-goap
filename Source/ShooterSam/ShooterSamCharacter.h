@@ -151,6 +151,15 @@ public:
 	UPROPERTY(BlueprintReadOnly)
 	bool IsAlive = true;
 
+	float DamageFromAlly = 0.0f;   
+	float DeathTime = -1.0f;     
+
+	UPROPERTY()
+	AShooterSamCharacter* LastAttacker = nullptr;
+	float LastHitTime = -100.0f;
+
+
+
 	UFUNCTION()
 	void OnDamageTaken(AActor* DamagedActor, float Damage, const class UDamageType* DamageType, class AController* InstigatedBy, AActor* DamageCauser);
 };

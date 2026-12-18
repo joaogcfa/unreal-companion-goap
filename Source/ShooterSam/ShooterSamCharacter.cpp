@@ -330,6 +330,12 @@ void AShooterSamCharacter::OnDamageTaken(AActor* DamagedActor, float Damage, con
 {
 
 	if (IsAlive) {
+		if (InstigatedBy)
+		{
+			LastAttacker = Cast<AShooterSamCharacter>(InstigatedBy->GetPawn());
+			LastHitTime = GetWorld()->GetTimeSeconds();
+		}
+
 		float FinalDamage = Damage;
 
 		if (ActorHasTag(TEXT("Armoured")))
@@ -343,17 +349,27 @@ void AShooterSamCharacter::OnDamageTaken(AActor* DamagedActor, float Damage, con
 				if (FVector::DotProduct(Direction, FacingDirection) > CosThreshold)
 				{
 					FinalDamage *= FrontDamageMultiplier;
+					FrontHits++;
 				}
 
 			}
 		}
 
+		// Can't do more damage than the health it has left
+		const float DamageDone = FMath::Min(FinalDamage, Health);
+		HitsTaken++;
+		DamageTakenTotal += DamageDone;
+		if (InstigatedBy && InstigatedBy->GetPawn() && InstigatedBy->GetPawn()->ActorHasTag(TEXT("Ally")))
+		{
+			DamageFromAlly += DamageDone;
+		}
 
 		Health -= FinalDamage;
 		UpdateHUD();
 		if (Health <= 0.0f )
 		{
 			IsAlive = false;
+			DeathTime = GetWorld()->GetTimeSeconds();
 
 			TArray<AActor*> Attached;
 			GetAttachedActors(Attached);
