@@ -24,6 +24,20 @@ namespace
 		FFileHelper::SaveStringToFile(Line + TEXT("\n"), *Path,
 			FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), FILEWRITE_Append);
 	}
+
+	AShooterSamCharacter* FindPlayer(UWorld* World)
+	{
+		TArray<AActor*> Found;
+		UGameplayStatics::GetAllActorsOfClass(World, AShooterSamCharacter::StaticClass(), Found);
+		for (AActor* Actor : Found)
+		{
+			if (!Actor->ActorHasTag(TEXT("Enemy")) && !Actor->ActorHasTag(TEXT("Ally")))
+			{
+				return Cast<AShooterSamCharacter>(Actor);
+			}
+		}
+		return nullptr;
+	}
 }
 
 AShooterSamGameMode::AShooterSamGameMode()
@@ -180,7 +194,7 @@ void AShooterSamGameMode::CheckRunEnd()
 
 	SampleTimings();
 
-	AShooterSamCharacter* Player = Cast<AShooterSamCharacter>(UGameplayStatics::GetPlayerCharacter(GetWorld(), 0));
+	AShooterSamCharacter* Player = FindPlayer(GetWorld());
 	if (Player && !Player->IsAlive)
 	{
 		WriteRunRow(false);
@@ -208,7 +222,7 @@ void AShooterSamGameMode::WriteRunRow(bool bCleared)
 	const float Now = GetWorld()->GetTimeSeconds();
 
 	// Player
-	AShooterSamCharacter* Player = Cast<AShooterSamCharacter>(UGameplayStatics::GetPlayerCharacter(GetWorld(), 0));
+	AShooterSamCharacter* Player = FindPlayer(GetWorld());
 	const float PlayerDamage = Player ? Player->DamageTakenTotal : -1.f;
 	const int32 PlayerDied = (Player && !Player->IsAlive) ? 1 : 0;
 
