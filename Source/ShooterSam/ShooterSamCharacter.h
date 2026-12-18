@@ -11,7 +11,7 @@
 class USpringArmComponent;
 class UCameraComponent;
 class UInputAction;
-class ACompanionAI;
+class AShooterAIControllerBase;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -132,9 +132,9 @@ public:
 	AActor* ActiveWayPoint;
 
 	UPROPERTY()
-	ACompanionAI* CachedCompanion;
+	AShooterAIControllerBase* CachedCompanion;
 
-	ACompanionAI* GetCompanion();
+	AShooterAIControllerBase* GetCompanion();
 
 	UPROPERTY(EditAnywhere)
 	TSubclassOf<AGun> GunClass;

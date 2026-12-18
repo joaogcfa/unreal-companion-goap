@@ -26,9 +26,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "AI")
 	UBehaviorTree* CompanionBehaviorTree;
 
-	void CommandMoveTo(const FVector& Location);
+	virtual void CommandMoveTo(const FVector& Location) override;
 
-	void ClearCommand();
+	virtual void ClearCommand() override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "AI")
 	UCompanionConfig* Config;

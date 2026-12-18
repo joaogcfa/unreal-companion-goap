@@ -12,7 +12,7 @@
 #include "InputActionValue.h"
 #include "ShooterSam.h"
 #include "ShooterSamPlayerController.h"
-#include "CompanionAI.h"
+#include "ShooterAIControllerBase.h"
 #include "NavigationSystem.h"
 #include "Kismet/GameplayStatics.h"
 
@@ -228,7 +228,7 @@ void AShooterSamCharacter::Command()
 	}
 
 	// 4. Avisa o companion
-	if (ACompanionAI* Companion = GetCompanion())
+	if (AShooterAIControllerBase* Companion = GetCompanion())
 	{
 		Companion->CommandMoveTo(ProjectedLocation.Location);
 	}
@@ -245,21 +245,29 @@ void AShooterSamCharacter::CancelCommand()
 
 	// Limpa a chave. O decorator do ramo de comando cai sozinho e a arvore
 	// volta pro comportamento autonomo (seguir / combater).
-	if (ACompanionAI* Companion = GetCompanion())
+	if (AShooterAIControllerBase* Companion = GetCompanion())
 	{
 		Companion->ClearCommand();
 	}
 }
 
-ACompanionAI* AShooterSamCharacter::GetCompanion()
+AShooterAIControllerBase* AShooterSamCharacter::GetCompanion()
 {
 	if (!CachedCompanion)
 	{
-		TArray<AActor*> Companions;
-		UGameplayStatics::GetAllActorsOfClass(GetWorld(), ACompanionAI::StaticClass(), Companions);
-		if (Companions.Num() > 0)
+		TArray<AActor*> Allies;
+		UGameplayStatics::GetAllActorsWithTag(GetWorld(), TEXT("Ally"), Allies);
+		for (AActor* Actor : Allies)
 		{
-			CachedCompanion = Cast<ACompanionAI>(Companions[0]);
+			APawn* AllyPawn = Cast<APawn>(Actor);
+			if (AllyPawn && AllyPawn != this)
+			{
+				CachedCompanion = Cast<AShooterAIControllerBase>(AllyPawn->GetController());
+				if (CachedCompanion)
+				{
+					break;
+				}
+			}
 		}
 	}
 	return CachedCompanion;

@@ -19,6 +19,9 @@ public:
 
 	virtual void StartBehaviorTree(AShooterSamCharacter* Player);
 
+	virtual void CommandMoveTo(const FVector& Location) {}
+	virtual void ClearCommand() {}
+
 protected:
 	virtual UBehaviorTree* GetAIBehaviorTree() const PURE_VIRTUAL(AShooterAIControllerBase::GetAIBehaviorTree, return nullptr;);
 };
