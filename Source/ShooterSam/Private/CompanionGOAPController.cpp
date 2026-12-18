@@ -172,7 +172,7 @@ uint16 ACompanionGOAPController::BuildWorldState() const
 		const float Dist = FVector::Dist(MyPawn->GetActorLocation(), PlayerCharacter->GetActorLocation());
 		const bool bWasWithPlayer = (LastState != 0xFFFF) && (LastState & GoapKey::WithPlayer);
 		const float Radius = bWasWithPlayer ? Config->WithPlayerRadius * 1.3f : Config->WithPlayerRadius;
-		if (Dist < Radius)
+		if (Dist < Radius && LineOfSightTo(PlayerCharacter))
 		{
 			State |= GoapKey::WithPlayer;
 		}
@@ -256,7 +256,8 @@ void ACompanionGOAPController::StartAction(int32 ActionId)
 	case GoapActionId::RegroupToPlayer:
 		if (PlayerCharacter && Config)
 		{
-			if (MoveToActor(PlayerCharacter, Config->WithPlayerRadius * 0.5f) == EPathFollowingRequestResult::Failed)
+			const float Acceptance = LineOfSightTo(PlayerCharacter) ? Config->WithPlayerRadius * 0.5f : 50.f;
+			if (MoveToActor(PlayerCharacter, Acceptance) == EPathFollowingRequestResult::Failed)
 			{
 				FailCurrentAction(TEXT("no path"));
 			}
