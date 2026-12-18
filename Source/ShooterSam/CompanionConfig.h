@@ -37,6 +37,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "AI")
 	float InCoverRadius = 100.0f;
 
+	UPROPERTY(EditAnywhere, Category = "Flank")
 	float FlankAngleDeg = 100.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Flank")
