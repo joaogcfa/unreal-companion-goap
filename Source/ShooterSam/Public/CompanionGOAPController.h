@@ -36,6 +36,10 @@ public:
 	void FailCurrentAction(const TCHAR* Reason);
 	virtual void OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result) override;
 
+	virtual void CommandMoveTo(const FVector& Location) override;
+	virtual void CommandAttack(AShooterSamCharacter* Target, const FVector& Location) override;
+	virtual void ClearCommand() override;
+
 protected:
 	virtual UBehaviorTree* GetAIBehaviorTree() const override { return nullptr; }
 
@@ -63,4 +67,10 @@ protected:
 
 	float FlankSide = 0.0f;       // 0 = pick the nearer side, +1 / -1 = forced side
 	float LastFlankSide = 1.0f;
+
+	bool bHasOrder = false;
+	FVector OrderLocation = FVector::ZeroVector;
+
+	UPROPERTY()
+	AShooterSamCharacter* OrderTarget = nullptr;
 };

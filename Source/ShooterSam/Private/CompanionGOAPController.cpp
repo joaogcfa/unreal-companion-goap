@@ -127,6 +127,53 @@ void ACompanionGOAPController::FailCurrentAction(const TCHAR* Reason)
 	ReplanTimer = 1.0f;   // forces a replan on the next Tick
 }
 
+void ACompanionGOAPController::CommandMoveTo(const FVector& Location)
+{
+	bHasOrder = true;
+	OrderLocation = Location;
+	OrderTarget = nullptr;
+
+	FailedAt[GoapActionId::MoveToRequestedPlace] = -100.0f;
+
+	StopCurrentAction();
+	ReplanTimer = 1.0f;
+
+	UE_LOG(LogTemp, Warning, TEXT("GOAP: order Move"));
+}
+
+void ACompanionGOAPController::CommandAttack(AShooterSamCharacter* Target, const FVector& Location)
+{
+	CommandMoveTo(Location);
+	if (!Target)
+	{
+		return;
+	}
+
+	OrderTarget = Target;
+
+	if (Target->ActorHasTag(TEXT("Armoured")))
+	{
+		Armoured = Target;
+	}
+	else if (Target->ActorHasTag(TEXT("Grunt")))
+	{
+		Grunt = Target;
+	}
+
+	UE_LOG(LogTemp, Warning, TEXT("GOAP: order Attack %s"), *Target->GetName());
+}
+
+void ACompanionGOAPController::ClearCommand()
+{
+	bHasOrder = false;
+	OrderTarget = nullptr;
+
+	StopCurrentAction();
+	ReplanTimer = 1.0f;
+
+	UE_LOG(LogTemp, Warning, TEXT("GOAP: order cleared (regroup)"));
+}
+
 void ACompanionGOAPController::OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result)
 {
 	Super::OnMoveCompleted(RequestID, Result);
@@ -182,6 +229,11 @@ uint16 ACompanionGOAPController::BuildWorldState() const
 		}
 	}
 
+	if (bHasOrder && FVector::Dist2D(MyPawn->GetActorLocation(), OrderLocation) < Config->RequestedPosRadius)
+	{
+		State |= GoapKey::AtRequestedPosition;
+	}
+
 	if (Grunt && Grunt->IsAlive &&
 		FVector::Dist(MyPawn->GetActorLocation(), Grunt->GetActorLocation()) <= Config->SearchRadius &&
 		LineOfSightTo(Grunt))
@@ -215,6 +267,46 @@ void ACompanionGOAPController::PickGoal(uint16 State)
 {
 	GoalMask = 0;
 	GoalValues = 0;
+
+	if (OrderTarget && !OrderTarget->IsAlive)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("GOAP: attack target dead, order done"));
+		bHasOrder = false;
+		OrderTarget = nullptr;
+	}
+
+	if (bHasOrder)
+	{
+		if (OrderTarget)
+		{
+			const bool bIsArmoured = (OrderTarget == Armoured);
+			const uint16 VisibleKey = bIsArmoured ? GoapKey::ArmouredVisible : GoapKey::GruntVisible;
+			const uint16 DeadKey = bIsArmoured ? GoapKey::ArmouredDead : GoapKey::GruntDead;
+
+			if (State & VisibleKey)
+			{
+				GoalMask = DeadKey;
+				GoalValues = DeadKey;
+			}
+			else
+			{
+				GoalMask = GoapKey::AtRequestedPosition;
+				GoalValues = GoapKey::AtRequestedPosition;
+			}
+		}
+		else
+		{
+			GoalMask = GoapKey::AtRequestedPosition;
+			GoalValues = GoapKey::AtRequestedPosition;
+
+			if ((State & GoapKey::AtRequestedPosition) && (State & GoapKey::GruntVisible))
+			{
+				GoalMask |= GoapKey::GruntDead;
+				GoalValues |= GoapKey::GruntDead;
+			}
+		}
+		return;
+	}
 
 	if (State & GoapKey::GruntVisible)
 	{
@@ -290,8 +382,21 @@ void ACompanionGOAPController::StartAction(int32 ActionId)
 		break;
 	}
 
+	case GoapActionId::MoveToRequestedPlace:
+		if (!bHasOrder || !Config)
+		{
+			FailCurrentAction(TEXT("no order"));
+			break;
+		}
+		// Half the radius so it ends up well inside it, not on the edge flickering in and out
+		if (MoveToLocation(OrderLocation, Config->RequestedPosRadius * 0.5f) == EPathFollowingRequestResult::Failed)
+		{
+			FailCurrentAction(TEXT("no path"));
+		}
+		break;
+
 	case GoapActionId::ShootArmoured:
-		FlankSide = 0.f;  
+		FlankSide = 0.f;
 		if (Armoured)
 		{
 			SetFocus(Armoured);
@@ -311,7 +416,10 @@ void ACompanionGOAPController::RunCurrentAction(float DeltaTime)
 		|| CurrentAction == GoapActionId::MoveToRequestedPlace
 		|| CurrentAction == GoapActionId::TakeCover;
 
-	if (bIsMove && GetWorld()->GetTimeSeconds() - ActionStartTime > MoveTimeout)
+	// Orders can be across the map, so they get longer before counting as stuck
+	const float Timeout = (CurrentAction == GoapActionId::MoveToRequestedPlace) ? MoveTimeout * 3.0f : MoveTimeout;
+
+	if (bIsMove && GetWorld()->GetTimeSeconds() - ActionStartTime > Timeout)
 	{
 		FailCurrentAction(TEXT("timeout"));
 		return;
@@ -349,6 +457,13 @@ void ACompanionGOAPController::Tick(float DeltaTime)
 
 	GEngine->AddOnScreenDebugMessage(DebugKeyState, 0.0f, FColor::Yellow,
 		FString::Printf(TEXT("State: %s"), *KeysToText(State)));
+
+	FString OrderText = TEXT("Order: none");
+	if (bHasOrder)
+	{
+		OrderText = OrderTarget ? FString::Printf(TEXT("Order: Attack %s"), *OrderTarget->GetName()) : FString(TEXT("Order: Move"));
+	}
+	GEngine->AddOnScreenDebugMessage(1005, 0.0f, FColor::White, OrderText);
 
 	// Replan once per second
 	ReplanTimer += DeltaTime;

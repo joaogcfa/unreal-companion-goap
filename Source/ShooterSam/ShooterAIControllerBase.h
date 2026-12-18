@@ -22,6 +22,8 @@ public:
 	virtual void CommandMoveTo(const FVector& Location) {}
 	virtual void ClearCommand() {}
 
+	virtual void CommandAttack(AShooterSamCharacter* Target, const FVector& Location) { CommandMoveTo(Location); }
+
 protected:
 	virtual UBehaviorTree* GetAIBehaviorTree() const PURE_VIRTUAL(AShooterAIControllerBase::GetAIBehaviorTree, return nullptr;);
 };
