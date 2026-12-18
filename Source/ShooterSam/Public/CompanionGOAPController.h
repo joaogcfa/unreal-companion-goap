@@ -45,6 +45,9 @@ protected:
 
 	virtual void BeginPlay() override;
 
+	void RefreshTargets();
+	AShooterSamCharacter* FindBestWithTag(FName Tag) const;
+
 
 	UPROPERTY()
 	AShooterSamCharacter* Grunt = nullptr;
@@ -53,7 +56,7 @@ protected:
 	AShooterSamCharacter* Armoured = nullptr;
 	
 	GoapPlanner Planner;
-	float ReplanTimer = 1.0f; 
+	float ReplanTimer = 1000.0f;
 	uint16 GoalMask = 0;
 	uint16 GoalValues = 0;
 

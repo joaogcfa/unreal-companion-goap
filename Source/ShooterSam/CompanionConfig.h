@@ -37,4 +37,27 @@ public:
 	UPROPERTY(EditAnywhere, Category = "AI")
 	float InCoverRadius = 100.0f;
 
+	float FlankAngleDeg = 100.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Flank")
+	float FlankBackDistance = 400.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Flank")
+	float FlankSideDistance = 300.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Flank")
+	bool bEnableFlank = true;
+
+	UPROPERTY(EditAnywhere, Category = "Planner")
+	float ReplanInterval = 0.2f;
+
+	UPROPERTY(EditAnywhere, Category = "Planner")
+	bool bUseHeuristic = true;
+
+	UPROPERTY(EditAnywhere, Category = "Planner")
+	float MoveTimeout = 6.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Planner")
+	float FailCooldown = 3.0f;
+
 };

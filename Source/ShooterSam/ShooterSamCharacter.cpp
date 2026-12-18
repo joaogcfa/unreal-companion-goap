@@ -172,7 +172,7 @@ void AShooterSamCharacter::DoJumpEnd()
 
 void AShooterSamCharacter::Shoot()
 {
-	if(Gun)Gun->PullTrigger();
+	if (Gun)Gun->PullTrigger();
 }
 
 
@@ -243,6 +243,15 @@ void AShooterSamCharacter::Command()
 			BestDist = Dist;
 			HitEnemy = Enemy;
 		}
+	}
+
+	if (HitEnemy && ActiveWayPoint && ActiveWayPoint->GetRootComponent())
+	{
+		ActiveWayPoint->SetActorEnableCollision(false);
+		ActiveWayPoint->GetRootComponent()->SetMobility(EComponentMobility::Movable);
+		ActiveWayPoint->Tags.Add(TEXT("WayPoint"));
+		ActiveWayPoint->AttachToActor(HitEnemy, FAttachmentTransformRules::KeepWorldTransform);
+		ActiveWayPoint->SetActorRelativeLocation(FVector(0.f, 0.f, 100.f));
 	}
 
 	if (AShooterAIControllerBase* Companion = GetCompanion())
@@ -345,6 +354,17 @@ void AShooterSamCharacter::OnDamageTaken(AActor* DamagedActor, float Damage, con
 		if (Health <= 0.0f )
 		{
 			IsAlive = false;
+
+			TArray<AActor*> Attached;
+			GetAttachedActors(Attached);
+			for (AActor* Child : Attached)
+			{
+				if (Child && Child->ActorHasTag(TEXT("WayPoint")))
+				{
+					Child->Destroy();
+				}
+			}
+
 			Health = 0.0f;
 			GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			DetachFromControllerPendingDestroy();

@@ -5,6 +5,7 @@
 #include "Engine/Engine.h"
 #include "Kismet/GameplayStatics.h"
 #include "Navigation/PathFollowingComponent.h"
+#include "NavigationSystem.h"
 #include "GoapPlanner.h"
 
 
@@ -12,8 +13,6 @@ namespace
 {
 	constexpr int32 DebugKeyRunning = 1001;
 	constexpr int32 DebugKeyState = 1002;
-	constexpr float MoveTimeout = 6.0f;
-	constexpr float FailCooldown = 3.0f;
 
 	const TCHAR* const GoapKeyNames[] =
 	{
@@ -27,21 +26,6 @@ namespace
 		TEXT("ArmouredDead"),
 		TEXT("InCover"),
 	};
-
-	AShooterSamCharacter* FindFirstWithTag(UWorld* World, const FName Tag)
-	{
-		TArray<AActor*> Found;
-		UGameplayStatics::GetAllActorsWithTag(World, Tag, Found);
-
-		for (AActor* Actor : Found)
-		{
-			if (AShooterSamCharacter* Character = Cast<AShooterSamCharacter>(Actor))
-			{
-				return Character;
-			}
-		}
-		return nullptr;
-	}
 
 	FString KeysToText(uint16 Bits)
 	{
@@ -65,8 +49,15 @@ void ACompanionGOAPController::BeginPlay()
 {
 	Super::BeginPlay();
 
-	Grunt = FindFirstWithTag(GetWorld(), TEXT("Grunt"));
-	Armoured = FindFirstWithTag(GetWorld(), TEXT("Armoured"));
+	if (!Config)
+	{
+		UE_LOG(LogTemp, Error, TEXT("GOAP controller: Missing Config, using default values"));
+		Config = NewObject<UCompanionConfig>(this);
+	}
+	Planner.bUseHeuristic = Config->bUseHeuristic;
+
+	Grunt = FindBestWithTag(TEXT("Grunt"));
+	Armoured = FindBestWithTag(TEXT("Armoured"));
 	PlayerCharacter = Cast<AShooterSamCharacter>(UGameplayStatics::GetPlayerCharacter(GetWorld(), 0));
 
 	if (!Grunt)
@@ -83,6 +74,73 @@ void ACompanionGOAPController::BeginPlay()
 	}
 }
 
+
+AShooterSamCharacter* ACompanionGOAPController::FindBestWithTag(FName Tag) const
+{
+	TArray<AActor*> Found;
+	UGameplayStatics::GetAllActorsWithTag(GetWorld(), Tag, Found);
+
+	const APawn* MyPawn = GetPawn();
+	AShooterSamCharacter* Best = nullptr;
+	float BestDist = TNumericLimits<float>::Max();
+	bool bBestSeen = false;
+
+	for (AActor* Actor : Found)
+	{
+		AShooterSamCharacter* ShooterChar = Cast<AShooterSamCharacter>(Actor);
+		if (!ShooterChar || !ShooterChar->IsAlive) continue;
+
+		const float Dist = MyPawn ? FVector::Dist(MyPawn->GetActorLocation(), ShooterChar->GetActorLocation()) : 0.f;
+		const bool bSeen = Config && Dist <= Config->SearchRadius && LineOfSightTo(ShooterChar);
+
+		if ((bSeen && !bBestSeen) || (bSeen == bBestSeen && Dist < BestDist))
+		{
+			Best = ShooterChar;
+			BestDist = Dist;
+			bBestSeen = bSeen;
+		}
+	}
+	return Best;
+}
+
+void ACompanionGOAPController::RefreshTargets()
+{
+	auto NeedsNew = [this](AShooterSamCharacter* Current)
+		{
+			// Never swap the enemy the player told us to attack
+			if (Current && Current == OrderTarget) return false;
+			return !Current || !Current->IsAlive || !LineOfSightTo(Current);
+		};
+
+	if (NeedsNew(Grunt))
+	{
+		AShooterSamCharacter* Next = FindBestWithTag(TEXT("Grunt"));
+		if (Next && Next != Grunt)
+		{
+			Grunt = Next;
+			if (CurrentAction == GoapActionId::ShootGrunt)
+			{
+				StopCurrentAction();
+				ReplanTimer = 1000.0f;
+			}
+		}
+	}
+
+	if (NeedsNew(Armoured))
+	{
+		AShooterSamCharacter* Next = FindBestWithTag(TEXT("Armoured"));
+		if (Next && Next != Armoured)
+		{
+			Armoured = Next;
+			FlankSide = 0.f;
+			if (CurrentAction == GoapActionId::ShootArmoured || CurrentAction == GoapActionId::Flank)
+			{
+				StopCurrentAction();
+				ReplanTimer = 1000.0f;
+			}
+		}
+	}
+}
 
 ACompanionGOAPController::ACompanionGOAPController()
 {
@@ -124,7 +182,7 @@ void ACompanionGOAPController::FailCurrentAction(const TCHAR* Reason)
 
 	FailedAt[CurrentAction] = GetWorld()->GetTimeSeconds();
 	StopCurrentAction();
-	ReplanTimer = 1.0f;   // forces a replan on the next Tick
+	ReplanTimer = 1000.0f;   // forces a replan on the next Tick
 }
 
 void ACompanionGOAPController::CommandMoveTo(const FVector& Location)
@@ -136,7 +194,7 @@ void ACompanionGOAPController::CommandMoveTo(const FVector& Location)
 	FailedAt[GoapActionId::MoveToRequestedPlace] = -100.0f;
 
 	StopCurrentAction();
-	ReplanTimer = 1.0f;
+	ReplanTimer = 1000.0f;
 
 	UE_LOG(LogTemp, Warning, TEXT("GOAP: order Move"));
 }
@@ -169,7 +227,7 @@ void ACompanionGOAPController::ClearCommand()
 	OrderTarget = nullptr;
 
 	StopCurrentAction();
-	ReplanTimer = 1.0f;
+	ReplanTimer = 1000.0f;
 
 	UE_LOG(LogTemp, Warning, TEXT("GOAP: order cleared (regroup)"));
 }
@@ -207,8 +265,6 @@ uint16 ACompanionGOAPController::BuildWorldState() const
 	}
 
 	if (!Config) {
-		UE_LOG(LogTemp, Error, TEXT("Missing Config"));
-
 		return State;
 	}
 
@@ -255,7 +311,7 @@ uint16 ACompanionGOAPController::BuildWorldState() const
 		const FVector Fwd = Armoured->GetActorForwardVector().GetSafeNormal2D();
 		const FVector ToMe = (MyPawn->GetActorLocation() - A).GetSafeNormal2D();
 		const float AngleDeg = FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(Fwd, ToMe)));
-		if (AngleDeg >= 100.f)
+		if (!Config->bEnableFlank || AngleDeg >= Config->FlankAngleDeg)
 		{
 			State |= GoapKey::HasFlankAngle;
 		}
@@ -367,10 +423,28 @@ void ACompanionGOAPController::StartAction(int32 ActionId)
 
 		const float NearSide = FVector::DotProduct(ToMe, Right) >= 0.f ? 1.f : -1.f;
 		const float Side = (FlankSide != 0.f) ? FlankSide : NearSide;
-		LastFlankSide = Side;
+
+		UNavigationSystemV1* NavSystem = UNavigationSystemV1::GetCurrent(GetWorld());
+		if (!NavSystem || !Config) break;
+
+		FNavLocation FlankPoint;
+		bool bFoundPoint = false;
+		float UsedSide = Side;
+
+		for (const float TrySide : { Side, -Side })
+		{
+			const FVector Wanted = A - Fwd * Config->FlankBackDistance + Right * TrySide * Config->FlankSideDistance;
+			if (NavSystem->ProjectPointToNavigation(Wanted, FlankPoint, FVector(100.f, 100.f, 300.f)))
+			{
+				bFoundPoint = true;
+				UsedSide = TrySide;
+				break;
+			}
+		}
+		LastFlankSide = UsedSide;
 
 		SetFocus(Armoured);
-		if (MoveToLocation(A - Fwd * 400.f + Right * Side * 300.f, 50.f) == EPathFollowingRequestResult::Failed)
+		if (!bFoundPoint || MoveToLocation(FlankPoint.Location, 50.f) == EPathFollowingRequestResult::Failed)
 		{
 			FailCurrentAction(TEXT("no path"));
 		}
@@ -411,7 +485,7 @@ void ACompanionGOAPController::RunCurrentAction(float DeltaTime)
 		|| CurrentAction == GoapActionId::TakeCover;
 
 	// Orders can be across the map, so they get longer before counting as stuck
-	const float Timeout = (CurrentAction == GoapActionId::MoveToRequestedPlace) ? MoveTimeout * 3.0f : MoveTimeout;
+	const float Timeout = (CurrentAction == GoapActionId::MoveToRequestedPlace) ? Config->MoveTimeout * 3.0f : Config->MoveTimeout;
 
 	if (bIsMove && GetWorld()->GetTimeSeconds() - ActionStartTime > Timeout)
 	{
@@ -447,6 +521,8 @@ void ACompanionGOAPController::Tick(float DeltaTime)
 
 	GEngine->AddOnScreenDebugMessage(DebugKeyRunning, 0.0f, FColor::Green, TEXT("GOAP controller running"));
 
+	RefreshTargets();
+
 	const uint16 State = BuildWorldState();
 
 	GEngine->AddOnScreenDebugMessage(DebugKeyState, 0.0f, FColor::Yellow,
@@ -459,9 +535,8 @@ void ACompanionGOAPController::Tick(float DeltaTime)
 	}
 	GEngine->AddOnScreenDebugMessage(1005, 0.0f, FColor::White, OrderText);
 
-	// Replan once per second
 	ReplanTimer += DeltaTime;
-	if (ReplanTimer >= 0.2f || State != LastState)
+	if (ReplanTimer >= Config->ReplanInterval || State != LastState)
 	{
 		ReplanTimer = 0.0f;
 		LastState = State;
@@ -473,7 +548,7 @@ void ACompanionGOAPController::Tick(float DeltaTime)
 		uint16 Blocked = 0;
 		for (int32 i = 0; i < GoapActionId::Count; ++i)
 		{
-			if (Now - FailedAt[i] < FailCooldown)
+			if (Now - FailedAt[i] < Config->FailCooldown)
 			{
 				Blocked |= (uint16)(1 << i);
 			}
