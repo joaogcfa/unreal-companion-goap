@@ -134,6 +134,10 @@ void ACompanionGOAPController::OnMoveCompleted(FAIRequestID RequestID, const FPa
 	// Aborted = we stopped it ourselves (StopMovement or switching action), not a failure
 	if (Result.IsSuccess() || Result.Code == EPathFollowingResult::Aborted)
 	{
+		if (Result.IsSuccess() && CurrentAction == GoapActionId::RegroupToPlayer)
+		{
+			CurrentAction = -1;
+		}
 		return;
 	}
 
@@ -417,7 +421,11 @@ void ACompanionGOAPController::Tick(float DeltaTime)
 		// Switch action: empty/failed plan stops, same first action does nothing, different one restarts
 		if (PlanOut.Num() == 0)
 		{
-			if (CurrentAction != -1)
+			const bool bStillRegrouping = bGoalMet
+				&& CurrentAction == GoapActionId::RegroupToPlayer
+				&& GetMoveStatus() == EPathFollowingStatus::Moving;
+
+			if (CurrentAction != -1 && !bStillRegrouping)
 			{
 				StopCurrentAction();
 			}
